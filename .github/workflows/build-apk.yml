@@ -25,52 +25,51 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android packages
         run: |
-          sdkmanager "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Extract Android project
         run: |
-          ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
-            -type f \
-            -name "KarthikeyaFoods_Android_WebApp_Project.zip" \
-            -print -quit)
+          mkdir -p "$GITHUB_WORKSPACE/android-project"
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -iname '*.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
             echo "Android project ZIP not found"
             exit 1
           fi
 
-          mkdir -p "$GITHUB_WORKSPACE/android-src"
-          unzip -q "$ZIP_FILE" \
-            -d "$GITHUB_WORKSPACE/android-src"
+          unzip -q "$ZIP_FILE" -d "$GITHUB_WORKSPACE/android-project"
 
       - name: Find Gradle wrapper
+        id: gradle
         run: |
-          GRADLEW=$(find "$GITHUB_WORKSPACE/android-src" \
-            -type f -name gradlew -print -quit)
+          GRADLEW=$(find "$GITHUB_WORKSPACE/android-project" -type f -name gradlew | head -n 1)
 
           if [ -z "$GRADLEW" ]; then
-            echo "Gradle wrapper not found inside extracted ZIP"
-            find "$GITHUB_WORKSPACE/android-src" -maxdepth 4 -type f
+            echo "ERROR: gradlew not found. The ZIP must contain the complete Android Studio project."
+            find "$GITHUB_WORKSPACE/android-project" -maxdepth 4 -type f | head -n 100
             exit 1
           fi
 
           chmod +x "$GRADLEW"
-          echo "GRADLE_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
+          echo "project_dir=$(dirname "$GRADLEW")" >> $GITHUB_OUTPUT
 
       - name: Build APK
+        working-directory: ${{ steps.gradle.outputs.project_dir }}
         run: |
-          cd "$GRADLE_DIR"
           ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Karthikeya-Foods-APK
-          path: android-src/**/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.gradle.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
