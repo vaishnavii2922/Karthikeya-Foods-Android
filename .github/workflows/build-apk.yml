@@ -2,18 +2,17 @@
 name: Build Karthikeya Foods APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout project
@@ -26,54 +25,52 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        shell: bash
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -f "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-              -type f -name sdkmanager | sort -V | tail -n 1)
-          fi
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "Android SDK manager not found"
-            exit 1
-          fi
-
-          echo "Using SDK manager: $SDKMANAGER"
-
-          yes | "$SDKMANAGER" --licenses || true
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
+          sdkmanager "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Find Android project
-        shell: bash
+      - name: Extract Android project
         run: |
-          GRADLEW=$(find "$GITHUB_WORKSPACE" \
-            -type f -name gradlew | head -n 1)
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" \
+            -type f \
+            -name "KarthikeyaFoods_Android_WebApp_Project.zip" \
+            -print -quit)
 
-          if [ -z "$GRADLEW" ]; then
-            echo "Gradle wrapper not found"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Android project ZIP not found"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLEW")
+          mkdir -p "$GITHUB_WORKSPACE/android-src"
+          unzip -q "$ZIP_FILE" \
+            -d "$GITHUB_WORKSPACE/android-src"
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+      - name: Find Gradle wrapper
+        run: |
+          GRADLEW=$(find "$GITHUB_WORKSPACE/android-src" \
+            -type f -name gradlew -print -quit)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "Gradle wrapper not found inside extracted ZIP"
+            find "$GITHUB_WORKSPACE/android-src" -maxdepth 4 -type f
+            exit 1
+          fi
+
           chmod +x "$GRADLEW"
+          echo "GRADLE_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
 
       - name: Build APK
-        shell: bash
         run: |
-          cd "$PROJECT_DIR"
+          cd "$GRADLE_DIR"
           ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Karthikeya-Foods-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: android-src/**/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
