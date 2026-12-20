@@ -12,38 +12,38 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout project
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: 11076708
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-          accept-android-sdk-licenses: true
 
-      - name: Set up Gradle
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract Android project
+      - name: Extract project ZIP
         run: |
-          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP file not found!"
+          ZIP_FILE=$(find . -maxdepth 3 -name "*.zip" -type f | head -n 1)
+          test -n "$ZIP_FILE" || {
+            echo "Project ZIP not found"
             exit 1
-          fi
+          }
 
           mkdir -p "$RUNNER_TEMP/project"
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/project"
@@ -51,17 +51,18 @@ jobs:
           PROJECT_DIR=$(find "$RUNNER_TEMP/project" \
             -name settings.gradle -printf '%h\n' | head -n 1)
 
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Android project not found!"
+          test -n "$PROJECT_DIR" || {
+            echo "Android project not found"
             exit 1
-          fi
+          }
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Build Android APK
+      - name: Build APK
         run: |
           cd "$PROJECT_DIR"
           gradle :app:assembleDebug
+
           cp app/build/outputs/apk/debug/app-debug.apk \
             "$GITHUB_WORKSPACE/Karthikeya-Foods.apk"
 
